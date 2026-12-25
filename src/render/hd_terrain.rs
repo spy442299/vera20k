@@ -569,7 +569,16 @@ impl RgbaTwin {
                                 path,
                                 size,
                                 Box::new(move |art| {
-                                    twin_chain(&native, native_size, Some(&art), own, debug, levels)
+                                    art.map(|art| {
+                                        twin_chain(
+                                            &native,
+                                            native_size,
+                                            Some(&art),
+                                            own,
+                                            debug,
+                                            levels,
+                                        )
+                                    })
                                 }),
                             );
                         self.asked += 1;

@@ -1034,10 +1034,11 @@ pub(crate) fn shp_visitor_with_smooth<'a>(
             } else if entity.category() == EntityCategory::Structure {
                 lift_px
             } else {
-                placement.as_ref().map_or(
-                    lift_px + i32::from(entity.ion_blast_lift_pixels()),
-                    |p| p.lift_px,
-                )
+                placement
+                    .as_ref()
+                    .map_or(lift_px + i32::from(entity.ion_blast_lift_pixels()), |p| {
+                        p.lift_px
+                    })
             }
         });
         let selected_palette_light = || {
@@ -1663,6 +1664,24 @@ pub(crate) fn shp_visitor_with_smooth<'a>(
         if entity.category() == EntityCategory::Structure
             && let (ShpDraw::Member(objects), Some(parent)) = (&mut draw, parent)
         {
+            for body in 0..building_pieces.len() {
+                let PlannedBuildingPieceInstance {
+                    policy,
+                    target,
+                    instance,
+                    ..
+                } = building_pieces[body];
+                if let Some(instance) =
+                    super::helpers::soft_edge(atlas, target, policy.render_z, &instance)
+                {
+                    building_pieces.push(PlannedBuildingPieceInstance {
+                        kind: BuildingPieceKind::SoftEdge,
+                        policy: BlitPolicy::z_read(policy.encoding),
+                        target,
+                        instance,
+                    });
+                }
+            }
             objects.building(parent, building_pieces.drain(..));
         }
     }
@@ -3197,12 +3216,7 @@ fn emit_unit_terrain_body(
     let cell = (cell.0 as u16, cell.1 as u16);
     // Techno7060CC..70610A uses Cell+34 and the common/ground light+10C.
     let unit_lift_px = placement.map_or_else(
-        || {
-            crate::render::locomotor_visual::screen_lift_px(
-                entity,
-                input.frame.high_terrain_lift(),
-            )
-        },
+        || crate::render::locomotor_visual::screen_lift_px(entity, input.frame.high_terrain_lift()),
         |p| p.lift_px,
     );
     let palette_light = if smooth_lighting
