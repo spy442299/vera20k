@@ -31,7 +31,15 @@ fn edit_z(world_y: f32, top_height: vec2f, z_adjust: f32, z_gradient: u32, view_
 }
 
 fn own_pixel(input: VertexOutput) -> AdmittedPixel {
-    let index = textureLoad(source_indices, source_texel(input.uv), 0).r;
+    var index = textureLoad(source_indices, source_texel(input.uv), 0).r;
+    // An HD twin's picture is cut out where it covers half a pixel, with no
+    // soft edge: the Z of a faint pixel would keep out what is drawn there
+    // next, the object's own shadow or the tree behind it, and leave a line of
+    // bare ground. It clears the index instead of discarding: a second discard
+    // here makes optimizing FXC stop with an internal error (terrain_depth.wgsl).
+    if source_cover() {
+        index = select(0u, max(index, 1u), cover_texel(input.uv).a >= 0.5);
+    }
     // Native compressed zero runs advance both destinations without touching
     // either one. The source index owns this stencil, including black colors.
     if index == 0u { discard; }

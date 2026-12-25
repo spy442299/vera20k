@@ -29,6 +29,8 @@ Mods/
         reference.pal
         <hash>.png ...
         terrain/<hash>.png ...
+        ground/plans_<name>.tsv ...
+        objects/<hash>.png ...
         sidebar/<hash>.png ...
         voxels/<hash>.png ...
 ```
@@ -113,6 +115,60 @@ difference, house colour by brightness along the house ramp). The frame
 draws 1x until then, and from that page afterwards. Frames never move once
 placed; past the four pages they stay 1x. Single-frame captures read the
 pictures on screen at once.
+
+## Ground materials
+
+A 60x30 tile repeats every cell however far its picture is upscaled. A pack
+with a `ground` folder draws the map's ground from seamless materials laid
+over the whole map instead (`render::hd_ground`, `hd_ground.wgsl`), and the
+tiles only say which material is where. The materials are placed by world
+position and sampled at the window's resolution, so they stay sharp at every
+zoom; below about 40% the original tiles take over. Where two materials meet,
+the one that stands higher shows (grass blades over sand). Instances, Z, the
+tiles' outline, map light and fog are the ordinary ground draw's. Water moves,
+30 steps a second while some is on screen, by the machine's own clock.
+
+- `plans_<name>.tsv`: one line for each tile, tab-separated: its hash (that of
+  `terrain/<hash>.png`), `x`, `y`, `width` and `height` of its plan in
+  `plans_<name>.png`, and up to four material names between commas. The
+  fourth takes the weight the first three leave; after a `+` it instead
+  grains the tile's own picture where that shows: by its light, not its
+  colours, and faintly under `shallows`. Lines
+  `!deep`, `!middle` and `!shallow`, a tab and `r,g,b` (0 to 1) set the
+  water's colours. Of several lists, the one that knows the most tiles of the
+  map is used.
+- `plans_<name>.png`: RGBA. R, G and B weigh the three materials, A is the
+  shade over 2 (128 leaves the light alone). Weights that sum to less than 1
+  leave the rest to the tile's own picture: kerbs, road paint, rocks. Three
+  names are water. `sea`: the open sea covers that much of the ground.
+  `shallows`: the tile's own picture of shallow water stays, and waves of
+  that strength pass over it, with a thin wash near 0.3. `water`: the weight
+  is a depth, 0 the beach and 1 the open sea, in the list's three colours.
+- `<material>.png`: 2048x2048, seamless, 512x512 world pixels as the camera
+  sees them; alpha is the height, for the edges between materials.
+- `waves.png`: 1024x1024, seamless. R and G are the slopes of the sea along x
+  and y, B its height (each over 6 deviations, around 0.5), A slow noise that
+  varies the land.
+
+A map loads only the materials its tiles name, on threads of their own; the
+tiles' pictures draw until they are in. `VERA20K_HD_GROUND_TIME=<seconds>`
+holds the water still there; a capture holds it at 0 unless this is `run`.
+
+## Object pictures
+
+A pack's `objects/<hash>.png`, named and sized as in `terrain`, goes before
+the picture there. On overlays, trees and other terrain objects, craters and
+high bridges it brings its own outline: its alpha cuts it out, with soft
+edges, where a `terrain` picture is cut out as the 1x one is. A new tree
+need not have the old one's steps, only its rectangle. What stores its depth
+(trees, rocks, signs, bridge spans) is cut at half cover instead, with no
+soft edge: the depth of a faint pixel would keep out what is drawn there
+next, its own shadow, the tree behind or the next span, and leave a line of
+bare ground. With an `objects` folder these pictures and the tiles' also draw
+zoomed out, as far as the ground materials do, from four smaller levels.
+
+High bridges have pictures only this way; `VERA20K_HD_DUMP_TERRAIN` writes
+theirs too (`bridge` and `bridge_shadow` in `manifest.tsv`).
 
 ## HD voxels
 

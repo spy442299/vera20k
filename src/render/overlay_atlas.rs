@@ -480,10 +480,12 @@ impl OverlayAtlas {
         queue: &wgpu::Queue,
         batch: &BatchRenderer,
         on: bool,
+        far: bool,
     ) {
         let Some(twin) = self.hd.as_mut() else {
             return;
         };
+        let on = twin.draws(on, far);
         let indices = &self.texture.source_indices;
         twin.bind(device, queue, &mut self.texture.bind_group, on, |hd| {
             batch.create_picture_hd_binding(device, hd, indices, None)
@@ -2117,6 +2119,7 @@ fn pack_overlay_sprites(
                 [atlas_width, atlas_height],
                 pictures,
                 [255, 0, 255],
+                true,
             )
         })
         .flatten();

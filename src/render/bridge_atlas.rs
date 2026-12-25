@@ -37,9 +37,41 @@ pub struct BridgeAtlas {
     /// Union of every shadow entry's rectangle, fixed with `entries` at
     /// construction.
     shadow_extent: ArtExtent,
+    /// VERA's HD art of the bridges (`render::hd_terrain::RgbaTwin`), when
+    /// the pack has pictures; made once a map has shown a bridge, which most
+    /// never do.
+    hd: Option<crate::render::hd_terrain::RgbaTwin>,
+    shown: std::sync::atomic::AtomicBool,
 }
 
 impl BridgeAtlas {
+    /// VERA-only: `OverlayAtlas::bind_hd_twin` for the bridges.
+    pub fn bind_hd_twin(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batch: &BatchRenderer,
+        on: bool,
+        far: bool,
+    ) {
+        let shown = *self.shown.get_mut();
+        let Some(twin) = self.hd.as_mut().filter(|_| shown) else {
+            return;
+        };
+        let on = twin.draws(on, far);
+        let indices = &self.texture.source_indices;
+        twin.bind(device, queue, &mut self.texture.bind_group, on, |hd| {
+            batch.create_picture_hd_binding(device, hd, indices, None)
+        });
+    }
+
+    /// `OverlayAtlas::hd_generation` for the bridges.
+    pub fn hd_generation(&self) -> u64 {
+        self.hd
+            .as_ref()
+            .map_or(0, crate::render::hd_terrain::RgbaTwin::generation)
+    }
+
     /// The union of every shadow sprite's rectangle; bounds the cells whose
     /// shadow can reach a view (`render::cell_window`).
     pub fn shadow_extent(&self) -> ArtExtent {
@@ -52,7 +84,11 @@ impl BridgeAtlas {
     }
 
     pub fn body_entry(&self, name: &str, frame: u16) -> Option<&OverlaySpriteEntry> {
-        self.entries.get(name)?.get(&(BridgeFrameKind::Body, frame))
+        let entry = self.entries.get(name)?.get(&(BridgeFrameKind::Body, frame));
+        if entry.is_some() {
+            self.shown.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        entry
     }
 
     pub fn shadow_entry(&self, name: &str, frame: u16) -> Option<&OverlaySpriteEntry> {
@@ -676,6 +712,65 @@ fn pack_bridge_pixels(
     }
 }
 
+/// VERA-only: the HD twin of the page `rgba` holding `entries`, and, with
+/// `VERA20K_HD_DUMP_TERRAIN` set, each picture the pack lacks and where it
+/// came from (`hd_terrain::dump_manifest`).
+#[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
+fn hd_twin(
+    sprites: &[RenderedBridge],
+    entries: &HashMap<String, HashMap<(BridgeFrameKind, u16), OverlaySpriteEntry>>,
+    rgba: Vec<u8>,
+    page: [u32; 2],
+) -> Option<crate::render::hd_terrain::RgbaTwin> {
+    use crate::render::hd_terrain::{ManifestRow, RgbaTwin, SpriteSource};
+    if std::env::var_os("VERA20K_HD_DUMP_TERRAIN").is_some() {
+        let drawn = |spr: &&RenderedBridge| spr.width > 0 && spr.height > 0;
+        crate::render::hd_terrain::dump_rgba(
+            sprites
+                .iter()
+                .filter(drawn)
+                .map(|spr| (spr.width, spr.height, spr.rgba.as_slice())),
+            "srgba",
+        );
+        let sources: Vec<SpriteSource> = sprites
+            .iter()
+            .filter(drawn)
+            .map(|spr| SpriteSource {
+                file: spr.key.name.clone(),
+                frame: usize::from(spr.key.frame),
+                palette: String::new(),
+            })
+            .collect();
+        let rows = sprites.iter().filter(drawn).zip(&sources);
+        crate::render::hd_terrain::dump_manifest(
+            "",
+            rows.map(|(spr, source)| ManifestRow {
+                width: spr.width,
+                height: spr.height,
+                rgba: &spr.rgba,
+                source,
+                category: match spr.key.kind {
+                    BridgeFrameKind::Body => "bridge",
+                    _ => "bridge_shadow",
+                },
+            }),
+        );
+    }
+    let mut pictures: Vec<_> = entries
+        .values()
+        .flat_map(|frames| frames.values())
+        .map(|entry| {
+            let origin =
+                [0, 1].map(|axis| (entry.uv_origin[axis] * page[axis] as f32).round() as u32);
+            (origin, entry.pixel_size.map(|side| side as u32))
+        })
+        .collect();
+    // The names' map has no order of its own; two on one picture are one.
+    pictures.sort_unstable();
+    pictures.dedup();
+    RgbaTwin::new("bridge atlas", rgba, page, pictures, [255, 0, 255], true)
+}
+
 #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
 fn pack_bridge_sprites(
     device: &wgpu::Device,
@@ -726,7 +821,10 @@ fn pack_bridge_sprites(
             Some(&source_indices),
         )
     };
-    drop((rgba, mip_chain_rgba, source_indices));
+    drop((mip_chain_rgba, source_indices));
+    let hd = crate::render::hd_terrain::twin_available(device)
+        .then(|| hd_twin(sprites, &entries, rgba, [atlas_width, atlas_height]))
+        .flatten();
     let shadow_extent = ArtExtent::of(entries.values().flat_map(|frames| {
         frames
             .iter()
@@ -738,6 +836,8 @@ fn pack_bridge_sprites(
         mip_levels,
         entries,
         shadow_extent,
+        hd,
+        shown: Default::default(),
     }
 }
 
@@ -1013,6 +1113,8 @@ fn pack_bridge_sprites(
         mip_levels,
         entries,
         shadow_extent,
+        hd: None,
+        shown: Default::default(),
     }
 }
 

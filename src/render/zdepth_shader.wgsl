@@ -39,6 +39,10 @@ struct Camera {
 // error short of 1.0 stay on the pixel-exact path (matches hd_art::ZOOM_SLACK).
 const ZOOM_EXACT_MIN: f32 = 1.0 - 1e-4;
 
+// The deepest level an HD twin can have (`hd_terrain::MAX_LEVELS`); the
+// sampler stops at the last one it has.
+const TWIN_LAST_LEVEL: f32 = 4.0;
+
 struct Instance {
     @location(0) position: vec2f,
     @location(1) size: vec2f,
@@ -186,7 +190,7 @@ fn fs_main(input: VertexOutput) -> FragOutput {
         // level, one texel per tile pixel), kept off the neighbouring slots.
         let dims = vec2f(page_size);
         let span = max(length(uv_dx * dims), length(uv_dy * dims));
-        let lod = clamp(log2(max(span, 1e-6)), 0.0, log2(twin_scale.x));
+        let lod = clamp(log2(max(span, 1e-6)), 0.0, TWIN_LAST_LEVEL);
         let uv = clamp_tile_uv(
             input.uv,
             tile_origin_px * twin_scale,
@@ -250,6 +254,7 @@ fn fs_main(input: VertexOutput) -> FragOutput {
     if (color.a < 0.01) {
         discard;
     }
+    // GROUND_OVER
 
     // R8 depth atlas: byte 0..255 stored as 0..1, at the same level-0 texel.
     let z_byte: f32 = round(textureLoad(t_zdepth, depth_texel, 0).r * 255.0);
