@@ -377,9 +377,12 @@ what the pack has no picture for goes through xBR from its own pixels.
   the pack's `sidebar` ones. With an Options zoom above 100% they keep their own
   pixels, scaled as without HD art.
 - **Text** in GAME.FNT drawn larger than native has smooth outlines
-  (`render::text_engine::smooth`): the edge of the letter's pixels is followed and
-  its stairs become slopes and curves. Letters keep their size, weight and place.
-  At its own size text stays as it was.
+  (`render::text_engine::smooth`). The strokes of its Latin letters, figures,
+  signs and accents have drawings (`text_engine/letters.tsv`), found by their
+  pixels, so a font a mod changed keeps the mod's letters. The others, such as
+  Chinese ones, are followed along the edge of their pixels, whose stairs become
+  slopes and curves. Letters keep their size, weight and place; the flat tops of
+  Latin ones go to whole window pixels. At its own size text stays as it was.
 - **The menu movie** plays from `interface/<hash>.webm`, the hash being
   `hd_art::frame_hash` of 0, 0 and the whole `.bik` file: the same pictures at the
   same rate, larger, in the format of docs/en/webm-movies.md without sound. It

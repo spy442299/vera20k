@@ -30,6 +30,7 @@ mod atlas;
 mod fnt_fill;
 pub mod fnt_font;
 pub mod fonts;
+mod letters;
 mod pixels;
 mod smooth;
 pub mod web_fonts;
@@ -775,7 +776,11 @@ impl TextEngine {
     /// `key`'s native pixels scaled to its size ([`pixels`]) and where they
     /// hang from the pen, or `None` for a glyph with no pixels.
     fn render_glyph(&mut self, key: GlyphKey) -> Option<RasterGlyph> {
-        let slot = &self.slots[usize::from(key.font)];
+        // GAME.FNT's faces hold the same glyphs, each narrowed to a width: a
+        // smooth one is the glyph as designed, squeezed.
+        let designed = self.designed(key.font).filter(|_| key.hd);
+        let (font, width) = designed.unwrap_or((key.font, 1.0));
+        let slot = &self.slots[usize::from(font)];
         let font = swash::FontRef::from_index(slot.data.as_ref(), slot.index as usize)?;
         let subpixel = f32::from(key.subpixel) / f32::from(SUBPIXEL_STEPS);
         if key.smooth {
@@ -804,16 +809,28 @@ impl TextEngine {
         let phase = [key.phase & 0xF, key.phase >> 4].map(|p| f32::from(p) / PHASE_STEPS);
         let outline = scaler.scale_outline(key.glyph)?;
         let scale = key.size as f32 / key.native as f32;
-        if key.hd && !slot.original {
-            let letter = pixels::segments(&outline);
-            return smooth::filled(&smooth::scaled(letter, phase, scale, subpixel));
-        }
-        let lit = pixels::of_outline(&outline, phase);
         if key.hd {
-            let letter = smooth::outline(&lit);
-            return smooth::filled(&smooth::scaled(letter, [0.0; 2], scale, subpixel));
+            let letter = if slot.original {
+                let mut letter = smooth::letter(&pixels::of_outline(&outline, [0.0; 2]));
+                if key.native == (fonts::LATIN_SIZE * SIZE_STEPS).round() as u32 {
+                    smooth::sharpen_tops(&mut letter, scale);
+                }
+                letter
+            } else {
+                pixels::segments(&outline)
+            };
+            return smooth::filled(&smooth::scaled(letter, width, phase, scale, subpixel));
         }
-        pixels::scaled(&lit, scale, subpixel)
+        pixels::scaled(&pixels::of_outline(&outline, phase), scale, subpixel)
+    }
+
+    /// GAME.FNT's face as designed, and how wide its face `font` is beside it.
+    fn designed(&self, font: u16) -> Option<(u16, f32)> {
+        let first = self.original_slot?;
+        let (width, _) = self
+            .original_families
+            .get(usize::from(font.checked_sub(first)?))?;
+        Some((first, *width))
     }
 
     /// GAME.FNT's outline font's slot.
