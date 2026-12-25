@@ -15,7 +15,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// Reader threads of one pass: file opens wait on the disk and the scanner
 /// more than on the processor, so a few overlap them.
-#[cfg(not(target_arch = "wasm32"))]
 const WORKERS: usize = 3;
 
 /// A finished read: the picture's RGBA (or what the request's [`Prepare`]
@@ -99,9 +98,14 @@ pub struct HdLoader {
 
 impl HdLoader {
     pub fn new(name: &str) -> Self {
+        Self::with_readers(name, WORKERS)
+    }
+
+    /// [`Self::new`] with `readers` threads, for a pass with much to do at once.
+    pub fn with_readers(name: &str, readers: usize) -> Self {
         let (finished_tx, finished) = channel();
         Self {
-            jobs: spawn_workers(name, &finished_tx),
+            jobs: spawn_workers(name, readers, &finished_tx),
             finished_tx,
             finished,
             in_flight: 0,
@@ -154,12 +158,12 @@ impl HdLoader {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn_workers(name: &str, finished: &Sender<Loaded>) -> Option<Sender<Job>> {
+fn spawn_workers(name: &str, readers: usize, finished: &Sender<Loaded>) -> Option<Sender<Job>> {
     use std::sync::{Arc, Mutex};
     let (jobs, queue) = channel::<Job>();
     let queue = Arc::new(Mutex::new(queue));
     let mut spawned = 0;
-    for index in 0..WORKERS {
+    for index in 0..readers {
         let queue = Arc::clone(&queue);
         let finished = finished.clone();
         let worker = std::thread::Builder::new()
@@ -184,7 +188,11 @@ fn spawn_workers(name: &str, finished: &Sender<Loaded>) -> Option<Sender<Job>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn spawn_workers(_name: &str, _finished: &Sender<Loaded>) -> Option<Sender<Job>> {
+fn spawn_workers(
+    _name: &str,
+    _readers: usize,
+    _finished: &Sender<Loaded>,
+) -> Option<Sender<Job>> {
     None
 }
 

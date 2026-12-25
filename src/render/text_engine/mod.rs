@@ -20,6 +20,9 @@
 //! grid ([`pixels`]), so a glyph off that grid, squeezed narrower or shrunk
 //! still lights whole pixels.
 //! Noto prefers the bundled faces and rasterizes their coverage at display size.
+//! While VERA's HD art draws the interface ([`crate::render::hd_switch::interface`])
+//! Classic text drawn larger than native has smooth outlines instead ([`smooth`]):
+//! the same letters in the same places.
 //!
 //! Presentation only: nothing here reaches the simulation.
 
@@ -28,6 +31,7 @@ mod fnt_fill;
 pub mod fnt_font;
 pub mod fonts;
 mod pixels;
+mod smooth;
 pub mod web_fonts;
 
 use std::borrow::Cow;
@@ -161,6 +165,8 @@ pub struct TextEngine {
     /// GAME.FNT's slot and the glyph each of its code points draws with.
     original_slot: Option<u16>,
     noto: bool,
+    /// Whether the last frame's text had smooth outlines for VERA's HD art.
+    hd: bool,
     layouts: HashMap<(u32, Fit, bool), HashMap<String, Arc<ShapedText>>>,
     cached_layouts: usize,
     atlas: GlyphAtlas,
@@ -232,6 +238,7 @@ impl TextEngine {
             original_families: Vec::new(),
             original_slot: None,
             noto: false,
+            hd: false,
             layouts: HashMap::new(),
             cached_layouts: 0,
             atlas: GlyphAtlas::new(gpu),
@@ -404,6 +411,11 @@ impl TextEngine {
     }
 
     pub fn begin_frame(&mut self, gpu: Option<(&wgpu::Device, &BatchRenderer)>) {
+        // Batches kept from the frames before hold the other glyphs.
+        let hd = crate::render::hd_switch::interface();
+        if std::mem::replace(&mut self.hd, hd) != hd {
+            self.atlas.renew_epoch();
+        }
         self.atlas.begin_frame(gpu);
     }
 
@@ -716,11 +728,15 @@ impl TextEngine {
         tint: [f32; 3],
     ) -> Option<SpriteInstance> {
         let (whole_x, subpixel) = split_subpixel(pen[0]);
+        let smooth = self.noto && !self.slots[usize::from(font)].original;
         let key = GlyphKey {
             font,
             coords,
             glyph: id,
-            smooth: self.noto && !self.slots[usize::from(font)].original,
+            smooth,
+            hd: !smooth
+                && pixel_size > native_size * 1.01
+                && crate::render::hd_switch::interface(),
             size: (pixel_size * SIZE_STEPS).round() as u32,
             subpixel,
             native: (native_size * SIZE_STEPS).round() as u32,
@@ -786,8 +802,18 @@ impl TextEngine {
             .normalized_coords(self.coords[usize::from(key.coords)].iter())
             .build();
         let phase = [key.phase & 0xF, key.phase >> 4].map(|p| f32::from(p) / PHASE_STEPS);
-        let lit = pixels::of_outline(&scaler.scale_outline(key.glyph)?, phase);
-        pixels::scaled(&lit, key.size as f32 / key.native as f32, subpixel)
+        let outline = scaler.scale_outline(key.glyph)?;
+        let scale = key.size as f32 / key.native as f32;
+        if key.hd && !slot.original {
+            let letter = pixels::segments(&outline);
+            return smooth::filled(&smooth::scaled(letter, phase, scale, subpixel));
+        }
+        let lit = pixels::of_outline(&outline, phase);
+        if key.hd {
+            let letter = smooth::outline(&lit);
+            return smooth::filled(&smooth::scaled(letter, [0.0; 2], scale, subpixel));
+        }
+        pixels::scaled(&lit, scale, subpixel)
     }
 
     /// GAME.FNT's outline font's slot.

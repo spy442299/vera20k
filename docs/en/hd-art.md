@@ -1,18 +1,17 @@
 # HD art
 
-A VERA-only switch for the battlefield and the sidebar. With HD art on and an
-HD art pack installed, the battlefield draws buildings, infantry, effects, the
-map's tiles, overlays, trees and voxel units from 2x art (upscaled by AI, for
-example), from 100% zoom up and sharpest at 200%, and the sidebar
-draws its cameos and frame from HD pictures. gamemd has nothing like it. It
-is off by default; off, or without a pack, the game draws the original
-picture, byte for byte.
+A VERA-only switch for the battlefield, the sidebar and the interface. With HD
+art on and an HD art pack installed, the battlefield draws buildings, infantry,
+effects, the map's tiles, overlays, trees and voxel units from 2x art (upscaled
+by AI, for example), from 100% zoom up and sharpest at 200%, and the sidebar
+draws its cameos and frame from HD pictures. The menus, the loading screens, the
+pointers and the health bars come from HD pictures too, and text drawn larger
+than its own pixels has smooth outlines ([HD interface](#hd-interface)). gamemd
+has nothing like it. It is off by default; off, or without a pack, the game
+draws the original picture, byte for byte.
 
-It only touches the battlefield and the sidebar. Health bars, timers,
-messages, tooltips, menus and the cursor keep their original pictures.
 A unit's health bar stays over the unit and follows the camera scale
-continuously. At 200% each original pixel doubles in size. These changes
-affect only presentation. Nothing reaches the simulation, a save, a replay or the
+continuously. These changes affect only presentation. Nothing reaches the simulation, a save, a replay or the
 network, so players in one match can use different settings.
 
 ## Install an HD art pack
@@ -34,6 +33,8 @@ Mods/
         ground/plans_<name>.tsv ...
         objects/<hash>.png ...
         sidebar/<hash>.png ...
+        interface/<hash>.png ...
+        interface/<hash>.webm ...
         voxels/<hash>.png ...
 ```
 
@@ -352,3 +353,46 @@ shows them at half in the frame (`SidebarFrame::with_whole_draw_scale`), so
 it takes the HD pictures as well; XL draws at 2x as before.
 `VERA20K_HD_DUMP_SIDEBAR=<folder>` writes each piece the pack lacks as
 `<hash>.rgba` for an offline upscaler.
+
+## HD interface
+
+While HD art is on (`hd_switch::interface`, set once a frame) the interface
+draws at the window's own pixels from HD pictures. Every page keeps its layout;
+what the pack has no picture for goes through xBR from its own pixels.
+
+- **Menus, loading screens, score pages and the start screen**
+  (`render::hd_interface`). Their art lies on pages `render::chrome_atlas` packs
+  for a window 600 pixels high. Each page gets an HD twin at the size the window
+  shows it (1.8x at 1080 pixels): the pack's `interface/<hash>.png`, 4x the
+  picture, the hash being `hd_art::frame_hash` of its size and RGBA, resampled
+  once when the page is built or the window's height changes. A draw then reads
+  the twin, one texel to a pixel (`batch_shader.wgsl` `fs_shell_hd`); drawn at
+  another scale, a pixel is the mean of the texels under it. A menu waits for its
+  first twins, a fraction of a second; a match does not. The page also keeps all
+  the window's colours, where the original shows the shell in 65,536
+  (`render::shell_surface_present`).
+- **The menus of a match** (Esc, Diplomacy, Game Controls and the rest) draw
+  straight at the window's pixels at every Sidebar size, from a page of their own
+  (`SidebarChromeAtlas::retarget_to_hd_shell`); the pictures around the dialog are
+  the pack's `sidebar` ones. With an Options zoom above 100% they keep their own
+  pixels, scaled as without HD art.
+- **Text** in GAME.FNT drawn larger than native has smooth outlines
+  (`render::text_engine::smooth`): the edge of the letter's pixels is followed and
+  its stairs become slopes and curves. Letters keep their size, weight and place.
+  At its own size text stays as it was.
+- **The menu movie** plays from `interface/<hash>.webm`, the hash being
+  `hd_art::frame_hash` of 0, 0 and the whole `.bik` file: the same pictures at the
+  same rate, larger, in the format of docs/en/webm-movies.md without sound. It
+  decodes a few pictures ahead on a thread of its own.
+- **The pointers, pips and markers** (`mouse.sha`, `pips.shp`, `pips2.shp`,
+  `place.shp`, `wrench.shp`, `poweroff.shp`, `bombcurs.shp`) draw from an animated
+  picture named the same way after their SHP: all its frames, a whole number of
+  times its canvas (`render::interface_picture`). A mod's own `NAME.png` beside the
+  SHP comes first. They are read again when HD art goes on or off.
+
+A file a mod changed has another hash, so a pack never puts its picture of the
+original in the place of the mod's.
+
+`VERA20K_HD_DUMP_INTERFACE=<folder>` writes every picture of a page the pack
+lacks as `<hash>.rgba` (u16 width, u16 height, RGBA) and a line for it in
+`manifest.tsv`: hash, page, picture, width, height.

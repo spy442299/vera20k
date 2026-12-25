@@ -70,6 +70,7 @@ fn hd_page(
         source_indices,
         width: SIDE,
         height: SIDE,
+        hd: None,
     }
 }
 

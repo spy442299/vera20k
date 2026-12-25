@@ -976,6 +976,7 @@ impl ShpHd {
                 source_indices: index_view,
                 width: side,
                 height: side,
+                hd: None,
             });
             log::info!(
                 "HD art page {} of {} (sprite atlas page {}, {side}x{side})",

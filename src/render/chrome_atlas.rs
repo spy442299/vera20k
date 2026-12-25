@@ -19,6 +19,7 @@ use crate::assets::pcx_file::PcxFile;
 use crate::assets::shp_file::ShpFile;
 use crate::render::batch::{BatchRenderer, BatchTexture};
 use crate::render::gpu::GpuContext;
+use crate::render::hd_interface::{HdPage, Packed};
 use crate::render::native_surface_format::ACTIVE_RETAIL_RGB565_PRESENTATION;
 use crate::render::shell_ui_style_assets::{decode_ui_pcx, decode_ui_shp, ui_art_candidates};
 
@@ -457,7 +458,15 @@ pub fn pack_chrome_atlas(
         log::debug!("  {}: {}x{}", piece.label, piece.width, piece.height);
     }
 
-    let texture = batch.create_texture(gpu, &rgba, width, height);
+    let mut texture = batch.create_texture(gpu, &rgba, width, height);
+    let packed = pieces.iter().zip(&origins).map(|(piece, &origin)| Packed {
+        name: &piece.label,
+        size: [piece.width, piece.height],
+        rgba: &piece.rgba,
+        origin,
+    });
+    let twin = HdPage::new(atlas_name, &texture.view, width, packed);
+    batch.keep_hd_page(&mut texture, twin);
     let entries = pieces
         .iter()
         .zip(origins)
